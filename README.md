@@ -46,7 +46,7 @@ npm run lint
 # Unit tests (Vitest)
 npm run test
 
-# Type check and production build (required verification step)
+# Type check and production build (lint, test and build are all required)
 npm run build
 
 # Preview production build locally
