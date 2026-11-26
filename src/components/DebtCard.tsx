@@ -4,6 +4,8 @@ import AccountBalanceWalletOutlinedIcon from '@mui/icons-material/AccountBalance
 import { api, DebtDay, DebtDayStatus, DebtSummary } from '../api/client'
 import { DESIGN_TOKENS, ROLE_THEMES } from '../constants/themeColors'
 import { DEBT_UPDATED_EVENT } from '../hooks/useTimerSync'
+import { pluralPositions } from '../utils/format'
+import { errorMessage } from '../utils/errors'
 
 const DAY_SHORT: Record<string, string> = {
   monday: 'Пн',
@@ -38,15 +40,6 @@ const STATUS_HINT: Record<DebtDayStatus, string> = {
   none: 'нет плана',
 }
 
-// Russian plural for «позиция»: 1 позиция, 2-4 позиции, 5+ позиций
-function pluralPositions(n: number): string {
-  const mod10 = n % 10
-  const mod100 = n % 100
-  if (mod10 === 1 && mod100 !== 11) return 'позиция'
-  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return 'позиции'
-  return 'позиций'
-}
-
 const ACCENT = '#F59E0B'
 
 export const DebtCard: React.FC = () => {
@@ -59,8 +52,8 @@ export const DebtCard: React.FC = () => {
       const res = await api.getDebt()
       setDebt(res.data)
       setError(null)
-    } catch (e: any) {
-      setError(e.message || 'Не удалось загрузить долг')
+    } catch (e) {
+      setError(errorMessage(e) || 'Не удалось загрузить долг')
     } finally {
       setLoading(false)
     }

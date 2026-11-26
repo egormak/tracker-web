@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Card,
@@ -19,7 +19,7 @@ import NightlightRoundIcon from '@mui/icons-material/NightlightRound'
 import FlashOnRoundedIcon from '@mui/icons-material/FlashOnRounded'
 import { api, EveningFocusResponse, EveningFocusCandidate } from '../api/client'
 import { ROLE_THEMES, DESIGN_TOKENS } from '../constants/themeColors'
-import { saveStoredCombo, ComboItem } from '../pages/Timer'
+import { saveStoredCombo, buildBatchQueue } from '../utils/timerSessions'
 
 interface EveningFocusCardProps {
   onStartTask?: (taskName: string, role: string, duration?: number) => void
@@ -38,21 +38,25 @@ export const EveningFocusCard: React.FC<EveningFocusCardProps> = ({ onStartTask 
   const [batchDebtShare, setBatchDebtShare] = useState<number>(0)
   const [batchCount, setBatchCount] = useState<number>(3)
 
-  const fetchFocus = async (time: number = sprintTime) => {
-    setLoading(true)
-    try {
-      const res = await api.getEveningFocus(undefined, time)
-      setData(res.data)
-    } catch (e) {
-      console.error('Failed to fetch evening focus', e)
-    } finally {
-      setLoading(false)
-    }
-  }
+  // Changes only with sprintTime, so the effect below still fires on sprint changes alone
+  const fetchFocus = useCallback(
+    async (time: number = sprintTime) => {
+      setLoading(true)
+      try {
+        const res = await api.getEveningFocus(undefined, time)
+        setData(res.data)
+      } catch (e) {
+        console.error('Failed to fetch evening focus', e)
+      } finally {
+        setLoading(false)
+      }
+    },
+    [sprintTime]
+  )
 
   useEffect(() => {
     fetchFocus(sprintTime)
-  }, [sprintTime])
+  }, [fetchFocus, sprintTime])
 
   const allCandidates = data?.candidates || []
   const topCandidates = allCandidates.slice(0, 3)
@@ -102,17 +106,12 @@ export const EveningFocusCard: React.FC<EveningFocusCardProps> = ({ onStartTask 
   const batchSize = Math.min(batchCount, batchMax)
 
   // Anchor first, then the next candidates in server order (by debt_to_date), up to N tasks
-  const batchQueue: ComboItem[] = anchorCandidate
-    ? [anchorCandidate, ...allCandidates.filter((c) => c.task_name !== anchorCandidate.task_name)]
-        .slice(0, batchSize)
-        .map((c, idx) => ({
-          taskName: c.task_name,
-          role: c.role || 'work',
-          duration: idx === 0 && batchAnchorSprint ? batchAnchorSprint : batchSprint,
-          origin: 'batch' as const,
-          debtShare: batchDebtShare,
-        }))
-    : []
+  const batchQueue = buildBatchQueue(allCandidates, anchorCandidate, {
+    size: batchSize,
+    sprint: batchSprint,
+    anchorSprint: batchAnchorSprint,
+    debtShare: batchDebtShare,
+  })
 
   const handleLaunchBatch = () => {
     if (batchQueue.length === 0) return

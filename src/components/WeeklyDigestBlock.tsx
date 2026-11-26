@@ -7,13 +7,9 @@ import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { api, WeeklyDigest, WeeklyDigestDelta } from '../api/client'
 import { ROLE_THEMES, DESIGN_TOKENS } from '../constants/themeColors'
+import { formatMinutes } from '../utils/format'
 
 type Week = 'current' | 'previous'
-
-function formatMinutes(m: number): string {
-  if (m < 60) return `${m}м`
-  return m % 60 === 0 ? `${m / 60}ч` : `${Math.floor(m / 60)}ч ${m % 60}м`
-}
 
 function DeltaList({ title, items, render }: { title: string; items: WeeklyDigestDelta[]; render: (d: WeeklyDigestDelta) => string }) {
   return (

@@ -18,7 +18,8 @@ import BoltRoundedIcon from '@mui/icons-material/BoltRounded'
 import AddRoundedIcon from '@mui/icons-material/AddRounded'
 import CheckRoundedIcon from '@mui/icons-material/CheckRounded'
 import { api, RampConfig, RampStatus } from '../api/client'
-import { DESIGN_TOKENS, ROLE_THEMES, ROLE_COLORS } from '../constants/themeColors'
+import { DESIGN_TOKENS, ROLE_COLORS } from '../constants/themeColors'
+import { errorMessage } from '../utils/errors'
 
 export interface RampSettingsModalProps {
   open: boolean
@@ -76,8 +77,8 @@ export function RampSettingsModal({
           setExcludedTasks(cfg.excluded_tasks || [])
           setDefaultFallbackMinutes(cfg.default_fallback_minutes || 15)
         })
-        .catch((e: any) => {
-          setError(e.message || 'Ошибка загрузки конфигурации')
+        .catch((e: unknown) => {
+          setError(errorMessage(e) || 'Ошибка загрузки конфигурации')
         })
         .finally(() => {
           setLoading(false)
@@ -144,8 +145,8 @@ export function RampSettingsModal({
         onConfigSaved(updatedStatus)
       }
       onClose()
-    } catch (e: any) {
-      setError(e.message || 'Не удалось сохранить конфигурацию')
+    } catch (e) {
+      setError(errorMessage(e) || 'Не удалось сохранить конфигурацию')
     } finally {
       setSaving(false)
     }

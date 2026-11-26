@@ -10,6 +10,7 @@ import { api, PlanPercentGroup, PlanPercentsResponse } from '../api/client'
 import Alert from './Alert'
 import Card from './Card'
 import Progress from './Progress'
+import { errorMessage } from '../utils/errors'
 
 export default function PlanPercents() {
   const [percents, setPercents] = useState<PlanPercentsResponse | null>(null)
@@ -24,8 +25,8 @@ export default function PlanPercents() {
     try {
       const data = await api.getPlanPercents()
       setPercents(data)
-    } catch (e: any) {
-      setError(e.message)
+    } catch (e) {
+      setError(errorMessage(e))
     } finally {
       setLoading(false)
     }
@@ -44,8 +45,8 @@ export default function PlanPercents() {
       await api.removePlanPercent(group, value)
       setSuccess(`Removed ${value}% from ${group}.`)
       await loadPercents()
-    } catch (e: any) {
-      setError(e.message)
+    } catch (e) {
+      setError(errorMessage(e))
     } finally {
       setRemoving(null)
     }

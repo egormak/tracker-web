@@ -32,7 +32,9 @@ class SoundSynthesizer {
     this.enabled = !this.enabled
     try {
       localStorage.setItem('timeflow_sound_enabled', String(this.enabled))
-    } catch {}
+    } catch {
+      // storage unavailable: the setting lives for this page only
+    }
     return this.enabled
   }
 
@@ -40,7 +42,9 @@ class SoundSynthesizer {
     this.enabled = enabled
     try {
       localStorage.setItem('timeflow_sound_enabled', String(this.enabled))
-    } catch {}
+    } catch {
+      // storage unavailable: the setting lives for this page only
+    }
   }
 
   private getContext(): AudioContext | null {
@@ -48,7 +52,8 @@ class SoundSynthesizer {
 
     try {
       if (!this.ctx) {
-        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext
+        const AudioCtx =
+          window.AudioContext || (window as Window & { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
         if (AudioCtx) {
           this.ctx = new AudioCtx()
         }

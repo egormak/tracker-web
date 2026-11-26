@@ -13,6 +13,7 @@ import { api, PlanPercentResponse } from '../api/client'
 import Alert from '../components/Alert'
 import Card from '../components/Card'
 import PlanPercents from '../components/PlanPercents'
+import { errorMessage } from '../utils/errors'
 
 export default function Plan() {
   const [plan, setPlan] = useState<PlanPercentResponse | null>(null)
@@ -26,8 +27,8 @@ export default function Plan() {
     try {
       const p = await api.getTaskPlanPercent()
       setPlan(p)
-    } catch (e: any) {
-      setError(e.message)
+    } catch (e) {
+      setError(errorMessage(e))
     }
   }
 
@@ -39,7 +40,7 @@ export default function Plan() {
       await api.rotatePlanPercent()
       await load()
       setMsg('Rotated plan percent group')
-    } catch (e: any) { setError(e.message) }
+    } catch (e) { setError(errorMessage(e)) }
   }
 
   const submitProcents = async (e: React.FormEvent) => {
@@ -50,7 +51,7 @@ export default function Plan() {
       if (!arr.length) throw new Error('Provide comma-separated integers')
       await api.setProcents(arr, role || undefined)
       setMsg('Procents saved')
-    } catch (e: any) { setError(e.message) }
+    } catch (e) { setError(errorMessage(e)) }
   }
 
   return (

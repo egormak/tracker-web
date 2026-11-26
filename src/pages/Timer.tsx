@@ -24,7 +24,7 @@ import RemoveRoundedIcon from '@mui/icons-material/RemoveRounded'
 import BoltRoundedIcon from '@mui/icons-material/BoltRounded'
 
 import { useSearchParams } from 'react-router-dom'
-import { api, RunningTask, TaskResult, PlanPercentResponse, RampStatus, StartOrigin } from '../api/client'
+import { api, RunningTask, TaskResult, PlanPercentResponse, RampStatus, RolloverTask } from '../api/client'
 import Alert from '../components/Alert'
 import Card from '../components/Card'
 import { RampBadge } from '../components/RampBadge'
@@ -34,141 +34,37 @@ import { soundSynth } from '../utils/audio'
 import { useHotkeys } from '../hooks/useHotkeys'
 import { useTimerSync, DEBT_UPDATED_EVENT } from '../hooks/useTimerSync'
 import { ROLE_THEMES, ROLE_TAGS, TIMER_PRESETS, DESIGN_TOKENS } from '../constants/themeColors'
+import {
+  BatchSession,
+  ComboItem,
+  clearStoredBatch,
+  clearStoredCombo,
+  loadStoredBatch,
+  loadStoredCombo,
+  saveStoredBatch,
+  saveStoredCombo,
+} from '../utils/timerSessions'
+import {
+  NextTaskInfo,
+  TimerRole,
+  completionCueKind,
+  computeElapsedSeconds,
+  isSameTask,
+  nextBatchSession,
+  parseRoleParam,
+  parseTargetParam,
+  planTargetDuration,
+  quickTagsFor,
+  remainingAfterStep,
+  sequenceStepDuration,
+  serverStopMessage,
+  shouldPlayCue,
+  startBatchSession,
+} from './timer/planning'
+import { errorMessage } from '../utils/errors'
 
 type SequenceMode = 'none' | 'percent' | 'backlog' | 'evening'
 type TimerMode = 'pomodoro' | 'free'
-
-export interface ComboItem {
-  taskName: string
-  role: string
-  duration: number
-  // Optional so sessions stored before the evening batch still load
-  origin?: StartOrigin
-  // Percent (0-100) of the session that pays this task's past debt on stop
-  debtShare?: number
-}
-
-export const COMBO_STORAGE_KEY = 'tracker_evening_combo_session'
-
-export interface StoredComboSession {
-  queue: ComboItem[]
-  currentIndex: number
-  updatedAt: number
-}
-
-export function loadStoredCombo(): { queue: ComboItem[]; currentIndex: number } | null {
-  try {
-    const raw = localStorage.getItem(COMBO_STORAGE_KEY)
-    if (!raw) return null
-    const parsed: StoredComboSession = JSON.parse(raw)
-    // Expire combo sessions older than 4 hours
-    if (Date.now() - parsed.updatedAt > 4 * 60 * 60 * 1000) {
-      localStorage.removeItem(COMBO_STORAGE_KEY)
-      return null
-    }
-    if (Array.isArray(parsed.queue) && parsed.queue.length > 0 && parsed.currentIndex < parsed.queue.length) {
-      return { queue: parsed.queue, currentIndex: parsed.currentIndex }
-    }
-  } catch (e) {
-    console.warn('Failed to load combo session from localStorage', e)
-  }
-  return null
-}
-
-export function saveStoredCombo(queue: ComboItem[], currentIndex: number) {
-  try {
-    const session: StoredComboSession = {
-      queue,
-      currentIndex,
-      updatedAt: Date.now(),
-    }
-    localStorage.setItem(COMBO_STORAGE_KEY, JSON.stringify(session))
-  } catch (e) {
-    console.warn('Failed to save combo session to localStorage', e)
-  }
-}
-
-export function clearStoredCombo() {
-  try {
-    localStorage.removeItem(COMBO_STORAGE_KEY)
-  } catch (e) {
-    // ignore
-  }
-}
-
-export const BATCH_STORAGE_KEY = 'tracker_batch_session'
-
-export interface StoredBatchSession {
-  totalMinutes: number
-  remainingMinutes: number
-  step: number
-  currentTaskName: string
-  currentTaskDuration: number
-  currentRole?: string
-  updatedAt: number
-}
-
-export function loadStoredBatch(): {
-  totalMinutes: number
-  remainingMinutes: number
-  step: number
-  currentTaskName: string
-  currentTaskDuration: number
-  currentRole?: string
-} | null {
-  try {
-    const raw = localStorage.getItem(BATCH_STORAGE_KEY)
-    if (!raw) return null
-    const parsed: StoredBatchSession = JSON.parse(raw)
-    // Expire batch sessions older than 4 hours
-    if (Date.now() - parsed.updatedAt > 4 * 60 * 60 * 1000) {
-      localStorage.removeItem(BATCH_STORAGE_KEY)
-      return null
-    }
-    if (parsed.remainingMinutes > 0 && parsed.currentTaskName) {
-      return parsed
-    }
-  } catch (e) {
-    console.warn('Failed to load batch session from localStorage', e)
-  }
-  return null
-}
-
-export function saveStoredBatch(session: {
-  totalMinutes: number
-  remainingMinutes: number
-  step: number
-  currentTaskName: string
-  currentTaskDuration: number
-  currentRole?: string
-}) {
-  try {
-    const stored: StoredBatchSession = {
-      ...session,
-      updatedAt: Date.now(),
-    }
-    localStorage.setItem(BATCH_STORAGE_KEY, JSON.stringify(stored))
-  } catch (e) {
-    console.warn('Failed to save batch session to localStorage', e)
-  }
-}
-
-export function clearStoredBatch() {
-  try {
-    localStorage.removeItem(BATCH_STORAGE_KEY)
-  } catch (e) {
-    // ignore
-  }
-}
-
-interface NextTaskInfo {
-  taskName: string
-  role: string
-  targetDuration: number
-  sourceDay?: string
-  percent?: number
-  origin?: StartOrigin
-}
 
 interface TaskTimerItemProps {
   task: RunningTask
@@ -188,15 +84,12 @@ function TaskTimerItem({ task, onStop, onPause, onResume, onAdjustDuration, serv
     let interval: number | undefined
     if (task.is_running) {
       const update = () => {
-        const start = new Date(task.start_time).getTime()
-        const now = new Date().getTime() + (serverTimeOffset || 0)
-        const currentSessionSeconds = Math.max(0, Math.floor((now - start) / 1000))
-        setElapsed(task.accumulated * 60 + currentSessionSeconds)
+        setElapsed(computeElapsedSeconds(task, new Date().getTime(), serverTimeOffset))
       }
       update()
       interval = window.setInterval(update, 1000)
     } else {
-      setElapsed(task.accumulated * 60)
+      setElapsed(computeElapsedSeconds(task, new Date().getTime(), serverTimeOffset))
     }
     return () => window.clearInterval(interval)
   }, [task, serverTimeOffset])
@@ -423,25 +316,19 @@ function TaskTimerItem({ task, onStop, onPause, onResume, onAdjustDuration, serv
 export default function Timer() {
   const [searchParams, setSearchParams] = useSearchParams()
   const [taskName, setTaskName] = useState(() => searchParams.get('task') || '')
-  const [role, setRole] = useState<'work' | 'learn' | 'rest'>(() => {
-    const r = searchParams.get('role')
-    return (r === 'learn' || r === 'rest' || r === 'work') ? r : 'work'
-  })
-  const [targetMinutes, setTargetMinutes] = useState<number>(() => {
-    const t = searchParams.get('target')
-    return t && !isNaN(Number(t)) ? Math.max(1, Number(t)) : 1
-  })
+  const [role, setRole] = useState<TimerRole>(() => parseRoleParam(searchParams.get('role')) ?? 'work')
+  const [targetMinutes, setTargetMinutes] = useState<number>(() => parseTargetParam(searchParams.get('target')) ?? 1)
   const [rampStatus, setRampStatus] = useState<RampStatus | null>(null)
   const [timerMode, setTimerMode] = useState<TimerMode>('pomodoro')
 
   useEffect(() => {
     const paramTask = searchParams.get('task')
-    const paramRole = searchParams.get('role') as 'work' | 'learn' | 'rest' | null
-    const paramTarget = searchParams.get('target')
+    const paramRole = parseRoleParam(searchParams.get('role'))
+    const paramTarget = parseTargetParam(searchParams.get('target'))
 
     if (paramTask) setTaskName(paramTask)
-    if (paramRole && ['work', 'learn', 'rest'].includes(paramRole)) setRole(paramRole)
-    if (paramTarget && !isNaN(Number(paramTarget))) setTargetMinutes(Math.max(1, Number(paramTarget)))
+    if (paramRole) setRole(paramRole)
+    if (paramTarget !== null) setTargetMinutes(paramTarget)
   }, [searchParams])
 
   // Apply a ramp status; targetMinutes follows the ramp only when the step actually
@@ -452,8 +339,7 @@ export default function Timer() {
     const step = next.current_step || (next.is_capped ? (next.cap_minutes || 25) : 1)
     if (lastRampStepRef.current === step) return
     lastRampStepRef.current = step
-    const paramTarget = searchParams.get('target')
-    if (!paramTarget || isNaN(Number(paramTarget))) {
+    if (parseTargetParam(searchParams.get('target')) === null) {
       setTargetMinutes(step)
     }
   }, [searchParams])
@@ -507,14 +393,7 @@ export default function Timer() {
 
   const advanceComboStepRef = useRef<(taskName?: string, force?: boolean) => Promise<void>>()
 
-  const [batchSession, setBatchSession] = useState<{
-    totalMinutes: number
-    remainingMinutes: number
-    step: number
-    currentTaskName: string
-    currentTaskDuration: number
-    currentRole?: string
-  } | null>(() => loadStoredBatch())
+  const [batchSession, setBatchSession] = useState<BatchSession | null>(() => loadStoredBatch())
   const batchSessionRef = useRef(batchSession)
   batchSessionRef.current = batchSession
   const lastHandledBatchStepRef = useRef<number>(-1)
@@ -527,22 +406,20 @@ export default function Timer() {
   const playCompletionCue = useCallback((tName: string, roleHint?: string) => {
     const name = tName.trim().toLowerCase()
     const now = Date.now()
-    if (lastCueRef.current.name === name && now - lastCueRef.current.at < 3000) return
+    if (!shouldPlayCue(lastCueRef.current, tName, now)) return
     lastCueRef.current = { name, at: now }
 
-    const queue = comboQueueRef.current
-    const comboTask = queue[comboIndexRef.current]
-    const isCurrentComboTask = Boolean(comboTask) && comboTask.taskName.trim().toLowerCase() === name
-    const batch = batchSessionRef.current
-    const effectiveRole =
-      roleHint ||
-      runningTasksRef.current.find((t) => t.task_name.trim().toLowerCase() === name)?.role ||
-      (isCurrentComboTask ? comboTask.role : undefined) ||
-      (batch && batch.currentTaskName.trim().toLowerCase() === name ? batch.currentRole : undefined)
-
-    if (isCurrentComboTask && comboIndexRef.current + 1 < queue.length) {
+    const kind = completionCueKind({
+      taskName: tName,
+      roleHint,
+      runningTasks: runningTasksRef.current,
+      comboQueue: comboQueueRef.current,
+      comboIndex: comboIndexRef.current,
+      batch: batchSessionRef.current,
+    })
+    if (kind === 'comboStep') {
       soundSynth.playComboStep()
-    } else if (effectiveRole === 'rest') {
+    } else if (kind === 'breakComplete') {
       soundSynth.playBreakComplete()
     } else {
       soundSynth.playComplete()
@@ -553,15 +430,7 @@ export default function Timer() {
     (tName: string, reason?: string, taskRole?: string) => {
       playCompletionCue(tName, taskRole)
 
-      if (reason === 'target_reached') {
-        setMsg(`🎉 Спринт завершен по дедлайну для '${tName}'!`)
-      } else if (reason === 'safety_cap_reached') {
-        setMsg(`⏹ Сессия для '${tName}' завершена по лимиту безопасности (20 мин).`)
-      } else if (reason === 'heartbeat_timeout') {
-        setMsg(`⏸ Сессия для '${tName}' приостановлена из-за таймаута активности.`)
-      } else {
-        setMsg(`Задача '${tName}' завершена`)
-      }
+      setMsg(serverStopMessage(tName, reason))
       if (comboQueueRef.current.length > 0) {
         advanceComboStepRef.current?.(tName)
       }
@@ -572,7 +441,7 @@ export default function Timer() {
     [playCompletionCue]
   )
 
-  const { runningTasks, setRunningTasks, isConnected, serverTimeOffset } = useTimerSync(handleServerAutoStop)
+  const { runningTasks, setRunningTasks, serverTimeOffset } = useTimerSync(handleServerAutoStop)
   runningTasksRef.current = runningTasks
 
   const startComboStep = useCallback(
@@ -597,9 +466,9 @@ export default function Timer() {
         soundSynth.playStart()
         setRunningTasks((prev) => [...prev.filter((t) => t.task_name !== stepTask.taskName), res.data])
         setMsg(`⚡️ Запущен шаг ${stepIndex + 1} из ${queue.length}: ${stepTask.taskName} (${stepTask.duration} мин)`)
-      } catch (err: any) {
+      } catch (err) {
         console.error('Failed to start combo step', err)
-        setError(`Ошибка запуска шага комбо: ${err.message || err}`)
+        setError(`Ошибка запуска шага комбо: ${errorMessage(err) || err}`)
       }
     },
     [setRunningTasks]
@@ -615,7 +484,7 @@ export default function Timer() {
       if (
         !force &&
         finishedTaskName &&
-        currentTask.taskName.trim().toLowerCase() !== finishedTaskName.trim().toLowerCase()
+        !isSameTask(currentTask.taskName, finishedTaskName)
       ) {
         return
       }
@@ -650,7 +519,7 @@ export default function Timer() {
     const currentTask = queue[currentIndex]
     try {
       await api.stopTask({ task_name: currentTask.taskName })
-    } catch (e) {
+    } catch {
       // ignore if already stopped
     }
     setRunningTasks((prev) => prev.filter((t) => t.task_name !== currentTask.taskName))
@@ -722,12 +591,12 @@ export default function Timer() {
 
     let tName = forceTaskInfo ? forceTaskInfo.taskName : taskName
     let tRole = forceTaskInfo ? forceTaskInfo.role : role
-    let tTarget = forceTaskInfo
+    const tTarget = forceTaskInfo
       ? forceTaskInfo.targetDuration
       : timerMode === 'pomodoro'
       ? targetMinutes
       : undefined
-    let tSource = forceTaskInfo ? forceTaskInfo.sourceDay : undefined
+    const tSource = forceTaskInfo ? forceTaskInfo.sourceDay : undefined
 
     tName = tName.trim()
     if (!tName) {
@@ -761,8 +630,8 @@ export default function Timer() {
       setTaskName('')
       setNextTaskInfo(null)
       setShowBreakSelector(false)
-    } catch (e: any) {
-      setError(e.message)
+    } catch (e) {
+      setError(errorMessage(e))
     }
   }
 
@@ -770,17 +639,16 @@ export default function Timer() {
     setMsg(null)
     setError(null)
     // Captured before the await: the WebSocket TASK_STOPPED removes the task meanwhile
-    const stoppingRole = runningTasksRef.current.find(
-      (t) => t.task_name.trim().toLowerCase() === tName.trim().toLowerCase()
-    )?.role
+    const stoppingRole = runningTasksRef.current.find((t) => isSameTask(t.task_name, tName))?.role
     const isCombo = comboQueueRef.current.length > 0
     const isBatch = Boolean(batchSessionRef.current)
     try {
       await api.stopTask({ task_name: tName })
-    } catch (e: any) {
+    } catch (e) {
       // If error is "no running task found", it means server watchdog or another process already stopped it.
-      if (!e.message?.toLowerCase().includes('no running task')) {
-        setError(e.message)
+      const message = errorMessage(e)
+      if (!message.toLowerCase().includes('no running task')) {
+        setError(message)
       }
     }
 
@@ -812,34 +680,41 @@ export default function Timer() {
     }
   }
 
-  const handlePause = async (tName: string) => {
-    setError(null)
-    try {
-      const r = await api.pauseTask({ task_name: tName })
-      soundSynth.playPause()
-      setRunningTasks((prev) => prev.map((t) => (t.task_name === tName ? r.data : t)))
-    } catch (e: any) {
-      setError(e.message)
-    }
-  }
+  // Stable (state setters only), so the hotkey toggle below still changes only with runningTasks
+  const handlePause = useCallback(
+    async (tName: string) => {
+      setError(null)
+      try {
+        const r = await api.pauseTask({ task_name: tName })
+        soundSynth.playPause()
+        setRunningTasks((prev) => prev.map((t) => (t.task_name === tName ? r.data : t)))
+      } catch (e) {
+        setError(errorMessage(e))
+      }
+    },
+    [setRunningTasks]
+  )
 
-  const handleResume = async (tName: string) => {
-    setError(null)
-    try {
-      const r = await api.resumeTask({ task_name: tName })
-      soundSynth.playStart()
-      setRunningTasks((prev) => prev.map((t) => (t.task_name === tName ? r.data : t)))
-    } catch (e: any) {
-      setError(e.message)
-    }
-  }
+  const handleResume = useCallback(
+    async (tName: string) => {
+      setError(null)
+      try {
+        const r = await api.resumeTask({ task_name: tName })
+        soundSynth.playStart()
+        setRunningTasks((prev) => prev.map((t) => (t.task_name === tName ? r.data : t)))
+      } catch (e) {
+        setError(errorMessage(e))
+      }
+    },
+    [setRunningTasks]
+  )
 
   const handleAdjustRunningDuration = async (tName: string, deltaMin: number) => {
     setError(null)
     try {
       const r = await api.adjustRunningTask(tName, deltaMin)
       setRunningTasks((prev) => prev.map((t) => (t.task_name === tName ? r.data : t)))
-    } catch (e: any) {
+    } catch {
       setRunningTasks((prev) =>
         prev.map((t) => {
           if (t.task_name !== tName) return t
@@ -861,14 +736,15 @@ export default function Timer() {
         handleResume(active.task_name)
       }
     }
-  }, [runningTasks])
+  }, [runningTasks, handlePause, handleResume])
 
   useHotkeys({
     onTogglePlay: togglePlayActive,
     onSelectRole: (newRole) => setRole(newRole),
   })
 
-  const fetchNextTask = async (): Promise<NextTaskInfo | null> => {
+  // Changes only with availableTasks; advanceBatchSession below depends on it
+  const fetchNextTask = useCallback(async (): Promise<NextTaskInfo | null> => {
     try {
       let r: PlanPercentResponse | null = null
       try {
@@ -888,15 +764,15 @@ export default function Timer() {
       return {
         taskName: tName,
         role: tRole,
-        targetDuration: r.time_left > 0 ? r.time_left : (taskDef?.time_duration || 25),
+        targetDuration: planTargetDuration(r.time_left, taskDef?.time_duration),
         sourceDay: r.source_day,
         percent: r.percent,
       }
-    } catch (e: any) {
-      setError(e.message || 'Ошибка загрузки задачи по плану')
+    } catch (e) {
+      setError(errorMessage(e) || 'Ошибка загрузки задачи по плану')
       return null
     }
-  }
+  }, [availableTasks])
 
   const advanceBatchSession = useCallback(
     async (finishedTaskName?: string, force: boolean = false) => {
@@ -906,7 +782,7 @@ export default function Timer() {
       if (
         !force &&
         finishedTaskName &&
-        session.currentTaskName.trim().toLowerCase() !== finishedTaskName.trim().toLowerCase()
+        !isSameTask(session.currentTaskName, finishedTaskName)
       ) {
         return
       }
@@ -916,7 +792,7 @@ export default function Timer() {
       }
       lastHandledBatchStepRef.current = session.step
 
-      const newRemaining = Math.max(0, session.remainingMinutes - session.currentTaskDuration)
+      const newRemaining = remainingAfterStep(session)
 
       if (newRemaining <= 0) {
         clearStoredBatch()
@@ -944,19 +820,8 @@ export default function Timer() {
       }
 
       // Clamp targetDuration to min(nextTask.timeLeft, newRemaining)
-      const nextDuration =
-        nextTaskInfo.targetDuration && nextTaskInfo.targetDuration > 0 && nextTaskInfo.targetDuration < newRemaining
-          ? nextTaskInfo.targetDuration
-          : newRemaining
-
-      const updatedSession = {
-        totalMinutes: session.totalMinutes,
-        remainingMinutes: newRemaining,
-        step: nextStep,
-        currentTaskName: nextTaskInfo.taskName,
-        currentTaskDuration: nextDuration,
-        currentRole: nextTaskInfo.role,
-      }
+      const updatedSession = nextBatchSession(session, newRemaining, nextTaskInfo)
+      const nextDuration = updatedSession.currentTaskDuration
 
       setBatchSession(updatedSession)
       batchSessionRef.current = updatedSession
@@ -1000,9 +865,9 @@ export default function Timer() {
       setMsg(
         `⚡️ Сессия ${session.totalMinutes}м (шаг ${session.step}: ${session.currentTaskDuration} мин) — ${session.currentTaskName}. Осталось в пакете: ${session.remainingMinutes} мин.`
       )
-    } catch (err: any) {
+    } catch (err) {
       console.error('Failed to start batch step', err)
-      setError(`Ошибка запуска шага сессии: ${err.message || err}`)
+      setError(`Ошибка запуска шага сессии: ${errorMessage(err) || err}`)
     }
   }, [role, setRunningTasks])
 
@@ -1021,19 +886,8 @@ export default function Timer() {
     if (!taskInfo) return
 
     // Clamp task targetDuration if schedule timeLeft is smaller than batchMinutes
-    const taskDuration =
-      taskInfo.targetDuration && taskInfo.targetDuration > 0 && taskInfo.targetDuration < batchMinutes
-        ? taskInfo.targetDuration
-        : batchMinutes
-
-    const session = {
-      totalMinutes: batchMinutes,
-      remainingMinutes: batchMinutes,
-      step: 1,
-      currentTaskName: taskInfo.taskName,
-      currentTaskDuration: taskDuration,
-      currentRole: taskInfo.role,
-    }
+    const session = startBatchSession(batchMinutes, taskInfo)
+    const taskDuration = session.currentTaskDuration
 
     setBatchSession(session)
     batchSessionRef.current = session
@@ -1081,13 +935,13 @@ export default function Timer() {
 
         const timeLeft = r.time_left
         const defDur = taskDef?.time_duration || 25
-        targetDuration = timeLeft > 0 && timeLeft < defDur ? timeLeft : defDur
+        targetDuration = sequenceStepDuration(timeLeft, defDur)
       } else if (sequenceMode === 'backlog') {
         const r = await api.getRolloverTasks()
         if (!r.data || !r.data.rollover_tasks || r.data.rollover_tasks.length === 0) {
           throw new Error('No backlog tasks found or all completed')
         }
-        const tasks = r.data.rollover_tasks.filter((t: any) => t.remaining_time > 0)
+        const tasks = r.data.rollover_tasks.filter((t: RolloverTask) => t.remaining_time > 0)
         if (tasks.length === 0) throw new Error('All backlog tasks completed')
 
         const first = tasks[0]
@@ -1097,7 +951,7 @@ export default function Timer() {
 
         const taskDef = availableTasks.find((t) => t.name === tName)
         const defDur = taskDef?.time_duration || 25
-        targetDuration = first.remaining_time > 0 && first.remaining_time < defDur ? first.remaining_time : defDur
+        targetDuration = sequenceStepDuration(first.remaining_time, defDur)
       } else if (sequenceMode === 'evening') {
         const r = await api.getEveningFocus(undefined, targetMinutes)
         if (!r.data || !r.data.current_task || !r.data.current_task.task_name) {
@@ -1117,8 +971,8 @@ export default function Timer() {
         sourceDay,
       })
       setMsg(`Следующая задача: ${tName} (${targetDuration} мин). Нажмите "Старт" для запуска.`)
-    } catch (e: any) {
-      setError(e.message)
+    } catch (e) {
+      setError(errorMessage(e))
       setSequenceMode('none')
     } finally {
       fetchingNextRef.current = false
@@ -1136,10 +990,16 @@ export default function Timer() {
     fetchNextSequenceTask()
   }
 
+  // Latest values for the effect below, which must fire only on sequenceMode/runningTasks changes
+  const nextTaskInfoRef = useRef(nextTaskInfo)
+  nextTaskInfoRef.current = nextTaskInfo
+  const fetchNextSequenceTaskRef = useRef(fetchNextSequenceTask)
+  fetchNextSequenceTaskRef.current = fetchNextSequenceTask
+
   // Fetch sequence when mode changes
   useEffect(() => {
-    if (sequenceMode !== 'none' && runningTasks.length === 0 && !nextTaskInfo) {
-      fetchNextSequenceTask()
+    if (sequenceMode !== 'none' && runningTasks.length === 0 && !nextTaskInfoRef.current) {
+      fetchNextSequenceTaskRef.current()
     }
     if (sequenceMode === 'none') {
       setNextTaskInfo(null)
@@ -1147,10 +1007,7 @@ export default function Timer() {
   }, [sequenceMode, runningTasks])
 
   // Contextual Quick Tags: Combine standard role tags + tasks available in schedule for this role
-  const quickTags = [
-    ...(ROLE_TAGS[role] || []),
-    ...availableTasks.filter((t) => t.role === role).map((t) => t.name),
-  ].filter((v, i, arr) => arr.indexOf(v) === i)
+  const quickTags = quickTagsFor(ROLE_TAGS[role] || [], availableTasks, role)
 
   return (
     <Grid container spacing={3}>
@@ -1264,7 +1121,7 @@ export default function Timer() {
                 </Box>
 
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ alignSelf: { xs: 'flex-end', sm: 'center' }, flexWrap: 'wrap', gap: 1 }}>
-                  {!runningTasks.some((t) => t.task_name.trim().toLowerCase() === comboQueue[comboIndex]?.taskName.trim().toLowerCase()) ? (
+                  {!runningTasks.some((t) => isSameTask(t.task_name, comboQueue[comboIndex].taskName)) ? (
                     <Button
                       size="small"
                       variant="contained"
@@ -1380,7 +1237,7 @@ export default function Timer() {
                 </Box>
 
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ alignSelf: { xs: 'flex-end', sm: 'center' }, flexWrap: 'wrap', gap: 1 }}>
-                  {!runningTasks.some((t) => t.task_name.trim().toLowerCase() === batchSession.currentTaskName.trim().toLowerCase()) ? (
+                  {!runningTasks.some((t) => isSameTask(t.task_name, batchSession.currentTaskName)) ? (
                     <Button
                       size="small"
                       variant="contained"

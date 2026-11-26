@@ -9,7 +9,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Grid,
   IconButton,
   Stack,
   Tab,
@@ -27,6 +26,7 @@ import CheckCircleIcon from '@mui/icons-material/CheckCircle'
 import CalendarTodayIcon from '@mui/icons-material/CalendarToday'
 import { api, DaySchedule, ScheduleTask, WeeklySchedule, ActiveSchedule } from '../api/client'
 import Alert from '../components/Alert'
+import { errorMessage } from '../utils/errors'
 
 const DAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 const DAY_LABELS: Record<string, string> = {
@@ -95,13 +95,13 @@ export default function Schedule() {
       setSchedule(response.data)
       setEditSchedule(response.data)
       setLoading(false)
-    } catch (e: any) {
-      if (e.message.includes('no active schedule')) {
+    } catch (e) {
+      if (errorMessage(e).includes('no active schedule')) {
         setSchedule(null)
         setEditSchedule(emptyWeekSchedule())
         setIsEditing(true)
       } else {
-        setError(e.message)
+        setError(errorMessage(e))
       }
       setLoading(false)
     }
@@ -111,8 +111,8 @@ export default function Schedule() {
     try {
       const response = await api.getTodaySchedule()
       setTodaySchedule(response.data)
-    } catch (e: any) {
-      console.warn('Could not load today schedule:', e.message)
+    } catch (e) {
+      console.warn('Could not load today schedule:', errorMessage(e))
     }
   }
 
@@ -129,8 +129,8 @@ export default function Schedule() {
       setIsEditing(false)
       await loadSchedule()
       await loadTodaySchedule()
-    } catch (e: any) {
-      setError(e.message)
+    } catch (e) {
+      setError(errorMessage(e))
     }
   }
 
@@ -140,8 +140,8 @@ export default function Schedule() {
       await api.applySchedule()
       setSuccess('Schedule applied for today! Tasks created.')
       await loadTodaySchedule()
-    } catch (e: any) {
-      setError(e.message)
+    } catch (e) {
+      setError(errorMessage(e))
     }
   }
 
@@ -320,7 +320,7 @@ export default function Schedule() {
 
         {/* Day Tabs */}
         <Tabs value={activeTab} onChange={(_, v) => setActiveTab(v)} variant="scrollable">
-          {DAYS.map((day, i) => (
+          {DAYS.map((day) => (
             <Tab key={day} label={DAY_LABELS[day]} />
           ))}
         </Tabs>
@@ -445,7 +445,7 @@ export default function Schedule() {
               select
               label="Role"
               value={taskDialog.task.role}
-              onChange={(e) => setTaskDialog({ ...taskDialog, task: { ...taskDialog.task, role: e.target.value as any } })}
+              onChange={(e) => setTaskDialog({ ...taskDialog, task: { ...taskDialog.task, role: e.target.value as ScheduleTask['role'] } })}
               fullWidth
             >
               {ROLES.map((role) => (

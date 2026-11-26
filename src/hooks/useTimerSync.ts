@@ -16,7 +16,8 @@ export interface TimerEvent {
   duration?: number
   reason?: string
   server_time: number
-  data?: any
+  // RunningTask[] for STATE_SYNC, a RunningTask for task events, a DayClosedDetail for DAY_CLOSED
+  data?: unknown
 }
 
 // Payload of DAY_CLOSED: a previous day's schedule became fully done.
@@ -90,22 +91,26 @@ export function useTimerSync(onServerAutoStop?: (taskName: string, reason?: stri
                 break
 
               case 'TASK_STARTED':
-              case 'TASK_RESUMED':
-                if (data.data && data.data.task_name) {
+              case 'TASK_RESUMED': {
+                const task = data.data as RunningTask | undefined
+                if (task && task.task_name) {
                   setRunningTasks((prev) => [
-                    ...prev.filter((t) => t.task_name !== data.data.task_name),
-                    data.data,
+                    ...prev.filter((t) => t.task_name !== task.task_name),
+                    task,
                   ])
                 }
                 break
+              }
 
-              case 'TASK_PAUSED':
-                if (data.data && data.data.task_name) {
+              case 'TASK_PAUSED': {
+                const task = data.data as RunningTask | undefined
+                if (task && task.task_name) {
                   setRunningTasks((prev) =>
-                    prev.map((t) => (t.task_name === data.data.task_name ? data.data : t))
+                    prev.map((t) => (t.task_name === task.task_name ? task : t))
                   )
                 }
                 break
+              }
 
               case 'TASK_STOPPED':
                 if (data.task_name) {
@@ -119,29 +124,35 @@ export function useTimerSync(onServerAutoStop?: (taskName: string, reason?: stri
                 window.dispatchEvent(new CustomEvent(DEBT_UPDATED_EVENT))
                 break
 
-              case 'DAY_CLOSED':
-                if (data.data && data.data.day) {
-                  const detail: DayClosedDetail = { day: data.data.day, date: data.data.date || '' }
+              case 'DAY_CLOSED': {
+                const closed = data.data as Partial<DayClosedDetail> | undefined
+                if (closed && closed.day) {
+                  const detail: DayClosedDetail = { day: closed.day, date: closed.date || '' }
                   window.dispatchEvent(new CustomEvent<DayClosedDetail>(DAY_CLOSED_EVENT, { detail }))
                   window.dispatchEvent(new CustomEvent(DEBT_UPDATED_EVENT))
                 }
                 break
+              }
 
-              case 'TASK_ADJUSTED':
-                if (data.data && data.data.task_name) {
+              case 'TASK_ADJUSTED': {
+                const task = data.data as RunningTask | undefined
+                if (task && task.task_name) {
                   setRunningTasks((prev) =>
-                    prev.map((t) => (t.task_name === data.data.task_name ? data.data : t))
+                    prev.map((t) => (t.task_name === task.task_name ? task : t))
                   )
                 }
                 break
+              }
 
-              case 'HEARTBEAT_ACK':
-                if (data.data && data.data.task_name) {
+              case 'HEARTBEAT_ACK': {
+                const task = data.data as RunningTask | undefined
+                if (task && task.task_name) {
                   setRunningTasks((prev) =>
-                    prev.map((t) => (t.task_name === data.data.task_name ? data.data : t))
+                    prev.map((t) => (t.task_name === task.task_name ? task : t))
                   )
                 }
                 break
+              }
             }
           } catch (err) {
             console.error('Failed to parse WebSocket message', err)

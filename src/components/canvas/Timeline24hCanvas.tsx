@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ROLE_THEMES, DESIGN_TOKENS } from '../../constants/themeColors'
+import { formatTimeOfDay } from '../../utils/format'
 
 export interface TimelineSession {
   id?: string
@@ -52,7 +53,7 @@ export const Timeline24hCanvas: React.FC<Timeline24hCanvasProps> = ({
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    let startTime = performance.now()
+    const startTime = performance.now()
 
     const render = (time: number) => {
       const dpr = window.devicePixelRatio || 1
@@ -76,8 +77,8 @@ export const Timeline24hCanvas: React.FC<Timeline24hCanvasProps> = ({
 
       // 1. Background Track
       ctx.beginPath()
-      if (typeof (ctx as any).roundRect === 'function') {
-        ;(ctx as any).roundRect(padding.left, barY, usableWidth, barHeight, barRadius)
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(padding.left, barY, usableWidth, barHeight, barRadius)
       } else {
         ctx.rect(padding.left, barY, usableWidth, barHeight)
       }
@@ -121,8 +122,8 @@ export const Timeline24hCanvas: React.FC<Timeline24hCanvasProps> = ({
 
         ctx.save()
         ctx.beginPath()
-        if (typeof (ctx as any).roundRect === 'function') {
-          ;(ctx as any).roundRect(sessionX, barY + 2, sessionW, barHeight - 4, 4)
+        if (typeof ctx.roundRect === 'function') {
+          ctx.roundRect(sessionX, barY + 2, sessionW, barHeight - 4, 4)
         } else {
           ctx.rect(sessionX, barY + 2, sessionW, barHeight - 4)
         }
@@ -226,12 +227,6 @@ export const Timeline24hCanvas: React.FC<Timeline24hCanvasProps> = ({
     setHover(null)
   }
 
-  const formatSecondsToTime = (totalSecs: number) => {
-    const h = Math.floor(totalSecs / 3600) % 24
-    const m = Math.floor((totalSecs % 3600) / 60)
-    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`
-  }
-
   return (
     <div ref={containerRef} style={{ position: 'relative', width: '100%' }}>
       <canvas
@@ -263,8 +258,8 @@ export const Timeline24hCanvas: React.FC<Timeline24hCanvasProps> = ({
             <span style={{ color: ROLE_THEMES[hover.session.role]?.primary, fontWeight: 600 }}>
               {ROLE_THEMES[hover.session.role]?.label || hover.session.role}
             </span>{' '}
-            • {formatSecondsToTime(hover.session.startSeconds)} –{' '}
-            {formatSecondsToTime(hover.session.startSeconds + hover.session.durationSeconds)} (
+            • {formatTimeOfDay(hover.session.startSeconds)} –{' '}
+            {formatTimeOfDay(hover.session.startSeconds + hover.session.durationSeconds)} (
             {Math.round(hover.session.durationSeconds / 60)} мин)
           </div>
         </div>

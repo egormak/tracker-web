@@ -16,6 +16,7 @@ import SaveRoundedIcon from '@mui/icons-material/SaveRounded'
 import { api, TaskResult } from '../api/client'
 import Alert from '../components/Alert'
 import Card from '../components/Card'
+import { errorMessage } from '../utils/errors'
 
 const DAYS_OF_WEEK = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 
@@ -64,7 +65,7 @@ export default function Record() {
       setTimeDone('')
       setSourceDay('')
       setManageByService(false)
-    } catch (e: any) { setError(e.message) }
+    } catch (e) { setError(errorMessage(e)) }
   }
 
   // ... existing code

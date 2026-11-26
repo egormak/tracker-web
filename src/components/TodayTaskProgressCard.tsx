@@ -33,7 +33,6 @@ import FlagRoundedIcon from '@mui/icons-material/FlagRounded'
 import TrendingUpRoundedIcon from '@mui/icons-material/TrendingUpRounded'
 import SpeedRoundedIcon from '@mui/icons-material/SpeedRounded'
 import DoneAllRoundedIcon from '@mui/icons-material/DoneAllRounded'
-import PlayCircleFilledWhiteRoundedIcon from '@mui/icons-material/PlayCircleFilledWhiteRounded'
 
 import { api, TaskResult, RunningTask } from '../api/client'
 import Card from './Card'
@@ -650,7 +649,7 @@ export const TodayTaskProgressCard: FC<TodayTaskProgressCardProps> = ({
             <FormControl size="small" sx={{ minWidth: 160 }}>
               <Select
                 value={sortBy}
-                onChange={(e) => setSortBy(e.target.value as any)}
+                onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
                 displayEmpty
                 sx={{
                   bgcolor: 'rgba(15, 23, 42, 0.7)',

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from 'react'
 import { ROLE_THEMES, DESIGN_TOKENS } from '../../constants/themeColors'
+import { formatClock } from '../../utils/format'
 
 interface CircularTimerCanvasProps {
   elapsedSeconds: number
@@ -29,7 +30,7 @@ export const CircularTimerCanvas: React.FC<CircularTimerCanvasProps> = ({
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    let startTime = performance.now()
+    const startTime = performance.now()
 
     const render = (now: number) => {
       const dpr = window.devicePixelRatio || 1
@@ -148,21 +149,11 @@ export const CircularTimerCanvas: React.FC<CircularTimerCanvasProps> = ({
     }
   }, [elapsedSeconds, targetSeconds, isRunning, role, size, theme])
 
-  // Format time display
-  const formatTime = (totalSecs: number) => {
-    const isNeg = totalSecs < 0
-    const abs = Math.abs(totalSecs)
-    const h = Math.floor(abs / 3600)
-    const m = Math.floor((abs % 3600) / 60)
-    const s = abs % 60
-    return `${isNeg ? '-' : ''}${h > 0 ? h + ':' : ''}${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-  }
-
-  let displayStr = formatTime(elapsedSeconds)
+  let displayStr = formatClock(elapsedSeconds)
   let subLabel = 'Прошло'
   if (targetSeconds > 0) {
     const remaining = targetSeconds - elapsedSeconds
-    displayStr = formatTime(remaining)
+    displayStr = formatClock(remaining)
     subLabel = remaining < 0 ? 'Сверхурочно' : 'Осталось'
   }
 

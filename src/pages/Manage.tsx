@@ -9,6 +9,7 @@ import ManageAccountsRoundedIcon from '@mui/icons-material/ManageAccountsRounded
 import { api } from '../api/client'
 import Alert from '../components/Alert'
 import Card from '../components/Card'
+import { errorMessage } from '../utils/errors'
 
 export default function Manage() {
   const [taskName, setTaskName] = useState('')
@@ -24,7 +25,7 @@ export default function Manage() {
       await api.createTask({ task_name: taskName, role })
       setMsg('Task created')
       setTaskName('')
-    } catch (e: any) { setError(e.message) }
+    } catch (e) { setError(errorMessage(e)) }
   }
 
   return (

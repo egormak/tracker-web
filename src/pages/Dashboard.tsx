@@ -49,6 +49,8 @@ import { TodayTaskProgressCard } from '../components/TodayTaskProgressCard'
 import { ROLE_COLORS, ROLE_THEMES, DESIGN_TOKENS } from '../constants/themeColors'
 import { Timeline24hCanvas, TimelineSession } from '../components/canvas/Timeline24hCanvas'
 import { DonutChartCanvas, DonutSegment } from '../components/canvas/DonutChartCanvas'
+import { formatTimeOfDay } from '../utils/format'
+import { errorMessage } from '../utils/errors'
 
 export default function Dashboard() {
   const navigate = useNavigate()
@@ -78,8 +80,8 @@ export default function Dashboard() {
         setTasks(state.today_tasks)
         setWeeklyStats(ws)
         setRunningTasks(rt.data || [])
-      } catch (e: any) {
-        setError(e.message)
+      } catch (e) {
+        setError(errorMessage(e))
       } finally {
         setLoading(false)
       }
@@ -100,7 +102,7 @@ export default function Dashboard() {
         debt_share: debtShare || undefined,
       })
       navigate(`/timer?task=${encodeURIComponent(taskName)}&role=${encodeURIComponent(role)}&target=${duration || 25}`)
-    } catch (_e) {
+    } catch {
       navigate(`/timer?task=${encodeURIComponent(taskName)}&role=${encodeURIComponent(role)}&target=${duration || 25}`)
     }
   }
@@ -115,8 +117,8 @@ export default function Dashboard() {
       ])
       setTasks(state.today_tasks)
       setWeeklyStats(ws)
-    } catch (e: any) {
-      setError(e.message)
+    } catch (e) {
+      setError(errorMessage(e))
     }
   }
 
@@ -323,12 +325,6 @@ export default function Dashboard() {
       restGoalPct,
     }
   }, [donutSegments, isDemoMode])
-
-  const formatSecToTime = (secs: number) => {
-    const h = Math.floor(secs / 3600) % 24
-    const m = Math.floor((secs % 3600) / 60)
-    return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}`
-  }
 
   const overviewItems = [
     {
@@ -723,7 +719,7 @@ export default function Dashboard() {
                             </Typography>
                           </TableCell>
                           <TableCell sx={{ fontFamily: DESIGN_TOKENS.fontMono, color: DESIGN_TOKENS.textSecondary, fontSize: '0.75rem' }}>
-                            {formatSecToTime(sess.startSeconds)} - {formatSecToTime(sess.startSeconds + sess.durationSeconds)}
+                            {formatTimeOfDay(sess.startSeconds)} - {formatTimeOfDay(sess.startSeconds + sess.durationSeconds)}
                           </TableCell>
                           <TableCell align="right" sx={{ fontFamily: DESIGN_TOKENS.fontMono, fontWeight: 700, color: theme.primary, fontSize: '0.75rem' }}>
                             {Math.round(sess.durationSeconds / 60)}м
