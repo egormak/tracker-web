@@ -12,7 +12,9 @@ A modern web interface and Telegram Mini App for `tracker-server`, providing ana
 
 - `npm install`: Install dependencies from `package-lock.json`.
 - `npm run dev`: Start Vite dev server on `http://localhost:5173`. `/api` is proxied to `http://localhost:3000` via `vite.config.ts` to avoid CORS against a local `tracker-server`.
-- `npm run build`: Run `tsc -b` (strict project-wide type check) and `vite build`. **Required verification step before finishing any task.**
+- `npm run lint`: Run ESLint (`eslint.config.js`: `@eslint/js` + typescript-eslint recommended + react-hooks rules), every rule an error, `--max-warnings 0`. No `eslint-disable`, `@ts-ignore` or `@ts-expect-error`.
+- `npm run test`: Run the Vitest unit tests (`vitest run`).
+- `npm run build`: Run `tsc -b` (strict project-wide type check) and `vite build`. **Lint, test and build must all pass before finishing any task.** `../scripts/preflight-check.sh web` runs them in that order.
 - `npm run preview`: Serve the production build locally on port 5173.
 
 Set `VITE_API_BASE_URL` when the API is not same-origin, for example `VITE_API_BASE_URL=http://localhost:3000 npm run dev`. Default is same-origin (`''`), relying on the dev proxy or nginx reverse proxy.
@@ -29,7 +31,7 @@ Set `VITE_API_BASE_URL` when the API is not same-origin, for example `VITE_API_B
 - `src/pages/`: Self-contained route components:
   - `Dashboard.tsx`: Weekly analytics with tabbed insights (Overview, Daily Breakdown, Task Targets), 24h timeline canvas, role donut chart, Evening Focus card (with the evening batch launcher), Debt card, Today task progress card with search & filtering, and Linear Ramp badge.
   - `Schedule.tsx`: Weekly schedule editor with day tabs, task planning with priorities and percent groups, rollover & backlog task viewer, and schedule activation.
-  - `Timer.tsx`: Live running tasks, circular canvas timer, WebSocket sync, audio cues, keyboard shortcuts, sequence modes (percent, backlog, evening combo), batch session runner, duration adjusters (+/- minutes), task selection autocomplete, and URL query parameter initialization (`?task=&role=&target=&combo=`).
+  - `Timer.tsx`: Live running tasks, circular canvas timer, WebSocket sync, audio cues, keyboard shortcuts, sequence modes (percent, backlog, evening combo), batch session runner, duration adjusters (+/- minutes), task selection autocomplete, and URL query parameter initialization (`?task=&role=&target=&combo=`). The page composes components and hooks in `src/pages/timer/`, pure logic in `planning.ts`.
   - `Plan.tsx`: Next task by plan rotation, plan percent group rotation, and legacy percent configurations (`/api/v1/manage/procents`).
   - `Record.tsx`: Direct manual logging of completed task duration, source day, and service distribution.
   - `Manage.tsx`: Task creation with role assignment (`work`, `learn`, `rest`, `plan`).
@@ -46,6 +48,9 @@ Set `VITE_API_BASE_URL` when the API is not same-origin, for example `VITE_API_B
 - `src/constants/themeColors.ts`: Role themes (`ROLE_THEMES` for work/learn/rest/other with primary, light, glow, bg, badgeBg colors and Russian labels), `ROLE_COLORS`, `ROLE_TAGS`, `DESIGN_TOKENS` (bgMain, bgCard, bgInput, borderColor, etc.), and `TIMER_PRESETS` ([15, 20, 25, 45, 60]).
 - `src/utils/`:
   - `audio.ts`: `soundSynth` zero-asset Web Audio API synthesizer for tactile sound feedback (session start triangle wave ramp, pause sine wave slide, completion bell chord) stored in `localStorage` (`timeflow_sound_enabled`).
+  - `format.ts`: Formatting of minutes, clock time and time of day, and the Russian plural.
+  - `errors.ts`: `errorMessage` turns a caught `unknown` into text.
+  - `timerSessions.ts`: Combo and batch session storage in `localStorage`, and `buildBatchQueue`; shared by the Timer page and `EveningFocusCard`.
 - `src/theme.ts`: MUI dark theme configuring palette, glassmorphism cards/appbar, rounded typography, and custom component styles.
 - `src/styles.css`: App-wide CSS variables, dark utility classes, custom scrollbar styling, and canvas wrapper styling.
 
@@ -53,11 +58,11 @@ Set `VITE_API_BASE_URL` when the API is not same-origin, for example `VITE_API_B
 
 ### Real-Time Running-Timer Model
 - Task state does **not** poll every 5s; it syncs via WebSocket through `src/hooks/useTimerSync.ts`.
-- In `Timer.tsx`, each `TaskTimerItem` ticks elapsed seconds locally every 1s using `accumulated * 60 + (now + serverTimeOffset - start_time)`. When reaching `target_duration`, the client triggers `onStop`.
+- On the Timer page, each `TaskTimerItem` (`src/pages/timer/TaskTimerItem.tsx`, elapsed from `computeElapsedSeconds` in `planning.ts`) ticks elapsed seconds locally every 1s using `accumulated * 60 + (now + serverTimeOffset - start_time)`. When reaching `target_duration`, the client triggers `onStop`.
 - Client-side multi-task sessions on top of the server timer:
   - **Evening Focus Combo Chain**: `tracker_evening_combo_session` stored in `localStorage` (expires after 4 hours).
   - **Batch Session**: `tracker_batch_session` stored in `localStorage`.
-- Deep linking / URL params: `Timer.tsx` reads `?task=...&role=...&target=...&combo=...` to automatically configure and launch timer sessions from other views.
+- Deep linking / URL params: the Timer page reads `?task=...&role=...&target=...&combo=...` (`useTimerForm.ts`; `?combo=` in `useComboFlow.ts`) to automatically configure and launch timer sessions from other views.
 
 ### Linear Warm-Up Ramp (Warm-Up Ladder 2.0)
 - Configured via `/api/v1/ramp/config` and `/api/v1/ramp/status`.
@@ -65,9 +70,9 @@ Set `VITE_API_BASE_URL` when the API is not same-origin, for example `VITE_API_B
 - Component sync: `RampBadge` and `RampSettingsModal` notify other components using `window.dispatchEvent(new CustomEvent('ramp-updated', { detail }))`.
 
 ### Debt & Evening Batch
-- `GET /api/v1/debt` returns the previous days' unfinished schedule of this week (`total_minutes`, `items` oldest day first, `today_remaining`, 7 `days` with a status). `DebtCard` shows it and refetches on the window event `debt-updated`, which `useTimerSync` dispatches after every `TASK_STOPPED` (and `Timer.tsx` after its own HTTP stop).
+- `GET /api/v1/debt` returns the previous days' unfinished schedule of this week (`total_minutes`, `items` oldest day first, `today_remaining`, 7 `days` with a status). `DebtCard` shows it and refetches on the window event `debt-updated`, which `useTimerSync` dispatches after every `TASK_STOPPED` (and the Timer page after its own HTTP stop).
 - `DAY_CLOSED` (data `{day, date}`) is re-dispatched by `useTimerSync` as the window event `day-closed`; the app-level `DayClosedToast` shows «День закрыт» and plays a chime.
-- The evening batch in `EveningFocusCard` builds a combo queue (anchor first, then the next candidates) whose items carry `origin: 'batch'` and `debtShare`; `Timer.tsx` passes them to `api.startTask` as `origin` and `debt_share`.
+- The evening batch in `EveningFocusCard` builds a combo queue (anchor first, then the next candidates) whose items carry `origin: 'batch'` and `debtShare`; the Timer page (`useComboFlow.ts`) passes them to `api.startTask` as `origin` and `debt_share`.
 
 ### Telegram Mini App Integration
 - Telegram WebApp types are globally declared in `src/vite-env.d.ts`.
@@ -80,6 +85,6 @@ Set `VITE_API_BASE_URL` when the API is not same-origin, for example `VITE_API_B
 - **Centralized API**: All network calls belong in `src/api/client.ts`. Never inline raw `fetch()` or `WebSocket` instances in pages.
 - **Styling**: Use MUI `sx` props referencing theme tokens or `DESIGN_TOKENS` / `ROLE_THEMES`. Avoid adding new CSS files.
 - **Charts and Visualizations**: Hand-drawn `<canvas>` components in `src/components/canvas/`. Do not introduce heavyweight chart libraries.
-- **TypeScript & Linting**: Strict mode. Follow existing code style: 2-space indentation, single quotes, no semicolons.
-- **Verification**: Run `npm run build` after changes to verify type safety and Vite asset compilation.
+- **TypeScript & Linting**: Strict mode. `npm run lint` (ESLint) must pass with no disable comments. The style (2-space indentation, single quotes, no semicolons) is a convention, not linted.
+- **Verification**: Run `npm run lint`, `npm run test` and `npm run build` after changes to verify lint, unit tests, type safety and Vite asset compilation.
 - **Commits**: Follow Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, etc.).

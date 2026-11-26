@@ -17,6 +17,7 @@ This repository is a Vite + React 18 + TypeScript web UI and Telegram Mini App f
 - `src/api/client.ts`: Centralized API client. Contains all DTO interfaces (matching `openapi.yml`), typed `api` endpoint methods, and `getTimerWebSocketUrl()`. Automatically attaches Telegram `initData` via headers/query params.
 - `src/utils/`: Browser utility functions:
   - `audio.ts`: `soundSynth` zero-asset Web Audio API synthesizer for tactile session sounds.
+  - `format.ts`, `errors.ts`, `timerSessions.ts`: formatting helpers, `errorMessage`, and combo/batch `localStorage` sessions with `buildBatchQueue`.
 - `src/theme.ts` & `src/styles.css`: Dark MUI theme configuration and app-wide CSS custom properties.
 - `src/main.tsx` & `src/App.tsx`: App mount, route definitions, dynamic ambient glow background, responsive desktop/mobile shells, and Telegram WebApp lifecycle.
 
@@ -24,7 +25,9 @@ This repository is a Vite + React 18 + TypeScript web UI and Telegram Mini App f
 
 - `npm install`: Install dependencies from `package-lock.json`.
 - `npm run dev`: Start Vite dev server on `http://localhost:5173`; `/api` is proxied to `http://localhost:3000` via `vite.config.ts`.
-- `npm run build`: Run TypeScript project checks (`tsc -b`), then build production assets with Vite. **This is the required verification step before submitting changes.**
+- `npm run lint`: Run ESLint (`eslint.config.js`, every rule an error, `--max-warnings 0`). No `eslint-disable`, `@ts-ignore` or `@ts-expect-error`.
+- `npm run test`: Run the Vitest unit tests (`vitest run`).
+- `npm run build`: Run TypeScript project checks (`tsc -b`), then build production assets with Vite. **Lint, test and build must all pass before submitting changes.**
 - `npm run preview`: Serve the production build locally on port `5173`.
 
 Set `VITE_API_BASE_URL` when the API is not same-origin, for example `VITE_API_BASE_URL=http://localhost:3000 npm run dev`.
@@ -49,7 +52,7 @@ Set `VITE_API_BASE_URL` when the API is not same-origin, for example `VITE_API_B
 
 ## Testing Guidelines
 
-No automated test runner is currently configured. Treat `npm run build` (`tsc -b && vite build`) as the mandatory verification step. When adding tests, prefer Vitest with React Testing Library colocated as `*.test.tsx` or `*.test.ts`.
+Unit tests cover the pure helpers with Vitest, colocated as `*.test.ts` (`src/utils/format.test.ts`, `src/utils/errors.test.ts`, `src/utils/timerSessions.test.ts`, `src/pages/timer/planning.test.ts`). They run in the node environment with `localStorage` stubbed through `vi.stubGlobal`; there is no DOM environment, and component tests (React Testing Library) are not set up. The required checks are `npm run lint`, `npm run test` and `npm run build` (`tsc -b && vite build`).
 
 ## Commit & Pull Request Guidelines
 
@@ -57,4 +60,4 @@ Follow Conventional Commits (`feat:`, `fix:`, `refactor:`, `docs:`, `perf:`), fo
 - `feat: implement WebSocket-based real-time timer synchronization`
 - `fix: keep the batch anchor when candidates refresh`
 
-Keep commit messages imperative and scoped to one logical change. Pull requests should summarize changes and confirm that `npm run build` succeeds.
+Keep commit messages imperative and scoped to one logical change. Pull requests should summarize changes and confirm that `npm run lint`, `npm run test` and `npm run build` succeed.

@@ -40,6 +40,12 @@ Getting Started
 Build and Verification
 ----------------------
 ```bash
+# ESLint (every rule an error, no warnings allowed)
+npm run lint
+
+# Unit tests (Vitest)
+npm run test
+
 # Type check and production build (required verification step)
 npm run build
 

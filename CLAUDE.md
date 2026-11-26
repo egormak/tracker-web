@@ -10,12 +10,14 @@ Minimal React (Vite + TypeScript + MUI v6) web UI and Telegram Mini App for the 
 
 - `npm install` — install dependencies.
 - `npm run dev` — start Vite dev server on `http://localhost:5173`. `/api` is proxied to `http://localhost:3000` (configured in `vite.config.ts`) to avoid CORS against a locally running `tracker-server`.
-- `npm run build` — runs `tsc -b` (project-wide type check, no emit) then `vite build`. **This is the required verification step** — there is no test runner or linter configured, so a successful build is the bar for "done."
+- `npm run lint` — ESLint flat config `eslint.config.js` (`@eslint/js` + typescript-eslint recommended + react-hooks rules), every rule an error, run with `--max-warnings 0`. No `eslint-disable`, `@ts-ignore` or `@ts-expect-error`.
+- `npm run test` — Vitest (`vitest run`).
+- `npm run build` — runs `tsc -b` (project-wide type check, no emit) then `vite build`. **Lint, test and build must all pass; that is the bar for "done."** `../scripts/preflight-check.sh web` runs them in that order.
 - `npm run preview` — serve the production build locally on port 5173.
 
 Set `VITE_API_BASE_URL` when the API is not same-origin, e.g. `VITE_API_BASE_URL=http://localhost:3000 npm run dev`. Default is same-origin (`''`), relying on the dev proxy or nginx in production.
 
-There are no tests in this repo. If asked to add them, prefer Vitest + React Testing Library, colocated as `*.test.tsx`/`*.test.ts`.
+Unit tests cover the pure helpers with Vitest, colocated as `*.test.ts` (`src/utils/format.test.ts`, `src/utils/errors.test.ts`, `src/utils/timerSessions.test.ts`, `src/pages/timer/planning.test.ts`). They run in the node environment with `localStorage` stubbed through `vi.stubGlobal`; there is no DOM environment. Component tests (React Testing Library) are not set up.
 
 ## Architecture
 
@@ -27,7 +29,7 @@ There are no tests in this repo. If asked to add them, prefer Vitest + React Tes
 - `src/pages/*.tsx` — one file per route, each self-contained: fetches its own data, holds its own form/loading/error state, renders with MUI components.
   - `Dashboard.tsx` — weekly analytics with tabs (overview, daily breakdown, task targets), 24h timeline canvas, role donut chart, Evening Focus card (with the evening batch launcher), Debt card, Today task progress card, and Ramp badge. `TodayTaskProgressCard` shows a «долг Nм» chip on tasks with past debt (`api.getDebt`, refetched on `debt-updated`) and has a «В долг» 0/25/50/100 % selector that its start buttons send as `debt_share`; the choice is kept in `localStorage` (`tracker_today_debt_share`).
   - `Schedule.tsx` — drag/tab weekly schedule editor, rollover and backlog task inspector, schedule activation.
-  - `Timer.tsx` — live concurrent running tasks, circular canvas timer, WebSocket sync, audio cues, keyboard shortcuts, sequence modes (percent, backlog, evening combo/batch chain), batch session runner, duration adjusters, and URL query parameter initialization (`?task=&role=&target=&combo=`).
+  - `Timer.tsx` — live concurrent running tasks, circular canvas timer, WebSocket sync, audio cues, keyboard shortcuts, sequence modes (percent, backlog, evening combo/batch chain), batch session runner, duration adjusters, and URL query parameter initialization (`?task=&role=&target=&combo=`). The page only composes the parts in `src/pages/timer/`: components `TaskTimerItem`, `TimerToolbar`, `ComboBanner`, `BatchBanner`, `RunningTasksPanel`, `StartSessionHeader`, `NextTaskCard`, `TaskStartForm`; hooks `useTimerForm`, `useRampTarget`, `useAvailableTasks`, `useComboSession`, `useBatchSession`, `useCompletionCue`, `useComboFlow`, `useSequenceMode`, `useTaskControls`, `useBatchFlow`; pure logic in `planning.ts`.
   - `Plan.tsx` — next task by plan rotation, plan percent group rotation, and procents configuration.
   - `Record.tsx` — manual logging of task duration, source day, and service distribution.
   - `Manage.tsx` — task creation with role assignments.
@@ -42,6 +44,9 @@ There are no tests in this repo. If asked to add them, prefer Vitest + React Tes
 - `src/constants/themeColors.ts` — `ROLE_THEMES` holds the per-role (work/learn/rest/other) color set, glow, and Russian labels; `ROLE_COLORS`; `ROLE_TAGS`; `DESIGN_TOKENS`; and `TIMER_PRESETS`.
 - `src/utils/` — utility functions:
   - `audio.ts` — `soundSynth` Web Audio API sound synthesizer for tactile feedback (session start, pause, completion) without external audio files.
+  - `format.ts` — formatting of minutes, clock time and time of day, and the Russian plural.
+  - `errors.ts` — `errorMessage` turns a caught `unknown` into text.
+  - `timerSessions.ts` — combo and batch session storage in `localStorage`, and `buildBatchQueue`; shared by the Timer page and `EveningFocusCard`.
 - `src/theme.ts` — single dark MUI theme (coral/blue/emerald role colors, glassmorphism-style card/appbar gradients, pill-shaped buttons). UI additions should reuse theme tokens/`sx` overrides rather than hardcoding colors.
 
 ### Legacy vs current endpoints
@@ -58,9 +63,9 @@ Live running-task state comes from `src/hooks/useTimerSync.ts`, not from polling
 - It tracks `serverTimeOffset` (server clock minus local clock) from each event's `server_time`.
 - A `TASK_STOPPED` with a non-`manual` reason triggers the `onServerAutoStop` callback.
 
-In `Timer.tsx`, each `TaskTimerItem` ticks locally every 1s. It computes `accumulated * 60 + (now + serverTimeOffset - start_time)` and calls `onStop` itself once it reaches `target_duration`. For any new live timer UI, reuse `useTimerSync` plus a local tick instead of re-fetching.
+On the Timer page, each `TaskTimerItem` (`src/pages/timer/TaskTimerItem.tsx`) ticks locally every 1s; the elapsed time comes from `computeElapsedSeconds` in `src/pages/timer/planning.ts`. It computes `accumulated * 60 + (now + serverTimeOffset - start_time)` and calls `onStop` itself once it reaches `target_duration`. For any new live timer UI, reuse `useTimerSync` plus a local tick instead of re-fetching.
 
-`Timer.tsx` also runs two client-side multi-task flows on top of the server timer:
+The Timer page also runs two client-side multi-task flows on top of the server timer (`useComboFlow.ts` and `useBatchFlow.ts` in `src/pages/timer/`; their storage helpers are in `src/utils/timerSessions.ts`):
 
 - The evening-focus combo chain (`tracker_evening_combo_session`), which expires after 4h. `EveningFocusCard`'s «Батч» launcher fills it: anchor candidate first, then the next candidates in server order (by `debt_to_date`), 1 to the number of candidates (the anchor is always one of them; the default 3 shrinks to fit), each a `ComboItem` with `origin: 'batch'` and `debtShare`; the anchor's `duration` can differ («Якорю» 30–90 min, default as the others). `startComboStep` sends `origin: item.origin ?? 'combo'` and `debt_share: item.debtShare`; both fields are optional so older stored sessions still load.
 - The batch session (`tracker_batch_session`).
@@ -70,7 +75,7 @@ Both are saved in `localStorage` so they survive reloads. These are the only cli
 ### Debt
 
 - `GET /api/v1/debt` (`api.getDebt`) returns the previous days' unfinished schedule of this week: `total_minutes`, `items` (oldest day first), `oldest_day`, `today_remaining`, and 7 `days` (Monday..Sunday) with a status (`closed`/`partial`/`open`/`today`/`future`/`none`).
-- `DebtCard` (on Dashboard, next to `EveningFocusCard`) shows the summary line, a week strip of the day statuses, and the items. It refetches on mount and on the window event `debt-updated` (from `useTimerSync` after every `TASK_STOPPED`, and from `Timer.tsx` after its own HTTP stop).
+- `DebtCard` (on Dashboard, next to `EveningFocusCard`) shows the summary line, a week strip of the day statuses, and the items. It refetches on mount and on the window event `debt-updated` (from `useTimerSync` after every `TASK_STOPPED`, and from the Timer page after its own HTTP stop (`useTaskControls.ts`)).
 - `DayClosedToast` shows «🎉 День закрыт ✅ — <day>» and plays `soundSynth.playComboStep()` on `day-closed`. That event comes from the WebSocket, which only `Timer.tsx` opens, so the toast fires while the Timer page is mounted.
 - There is no rest balance any more (the `/api/v1/rest/*` endpoints and `rest_pool` are gone); the `rest` task role stays.
 
