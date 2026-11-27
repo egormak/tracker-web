@@ -52,7 +52,7 @@ Set `VITE_API_BASE_URL` when the API is not same-origin, for example `VITE_API_B
 
 ## Testing Guidelines
 
-Unit tests cover the pure helpers with Vitest, colocated as `*.test.ts` (`src/utils/format.test.ts`, `src/utils/errors.test.ts`, `src/utils/timerSessions.test.ts`, `src/pages/timer/planning.test.ts`). They run in the node environment with `localStorage` stubbed through `vi.stubGlobal`; there is no DOM environment, and component tests (React Testing Library) are not set up. The required checks are `npm run lint`, `npm run test` and `npm run build` (`tsc -b && vite build`).
+Unit tests cover the pure helpers with Vitest, colocated as `*.test.ts` (`src/utils/format.test.ts`, `src/utils/errors.test.ts`, `src/utils/timerSessions.test.ts`, `src/pages/timer/planning.test.ts`, `src/pages/dashboard/analytics.test.ts`, `src/components/todayProgress/progress.test.ts`). They run in the node environment with `localStorage` stubbed through `vi.stubGlobal`; there is no DOM environment, and component tests (React Testing Library) are not set up. The required checks are `npm run lint`, `npm run test` and `npm run build` (`tsc -b && vite build`).
 
 ## Commit & Pull Request Guidelines
 
