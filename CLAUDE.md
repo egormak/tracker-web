@@ -25,14 +25,14 @@ Unit tests cover the pure helpers with Vitest, colocated as `*.test.ts` (`src/ut
 
 - `src/main.tsx` — entrypoint, wraps `App` in `BrowserRouter` and MUI `ThemeProvider`/`CssBaseline`.
 - `src/App.tsx` — defines all routes and the responsive navigation shell: a top `Header` on desktop, a fixed `BottomNavigation` + secondary-actions `Drawer` on mobile. Also owns Telegram WebApp lifecycle: calls `ready()`/`expand()` on mount, and wires the Telegram `BackButton` to `navigate(-1)` whenever the route isn't `/`.
-- `src/api/client.ts` — the single source of truth for backend interaction. Contains every DTO interface (aligned with the tracker-server's `openapi.yml`) and a flat `api` object of typed request wrappers grouped by domain (stats, plan-percent, records, manage, schedule, running-timer, evening-focus, debt, break, ramp). Today's tasks come from `getDashboardState()` (`today_tasks`), day and week totals from `getWeeklyStats()`; the legacy routes (`/records`, `/tasklist`, `/stats/tasks/today`, `/stats/done/today`, `/timer/get|set`, `/manage/timer/global`) are not called and must not come back. All fetches go through one `request<T>()` helper that JSON-encodes bodies, JSON-parses responses, throws `Error(message)` on non-2xx, and attaches `X-Telegram-Init-Data` from `window.Telegram.WebApp.initData` when running inside Telegram. It also sends `X-Tracker-Client` (`miniapp` inside Telegram, otherwise `web`), and `api.startTask` takes an optional `origin` (`break`, `evening`, `combo`, `batch`) — both feed the server's weekly digest (`clients`, `usage`) — and an optional `debt_share` (0–100, % of the session that pays the task's past debt on stop; the stop response's `split` shows where the minutes went). New endpoints should be added here, not inlined in a page. Also exports `getTimerWebSocketUrl()`.
+- `src/api/client.ts` — the single source of truth for backend interaction. Contains every DTO interface (aligned with the tracker-server's `openapi.yml`) and a flat `api` object of typed request wrappers grouped by domain (stats, plan-percent, records, manage, schedule, running-timer, evening-focus, debt, break, ramp). Today's tasks come from `getDashboardState()` (`today_tasks`), day and week totals from `getWeeklyStats()`; the legacy routes (`/records`, `/tasklist`, `/stats/tasks/today`, `/stats/done/today`, `/timer/get|set`, `/manage/timer/global`) are not called and must not come back. All fetches go through one `request<T>()` helper that JSON-encodes bodies, JSON-parses responses, throws `Error(message)` on non-2xx, and attaches `X-Telegram-Init-Data` from `window.Telegram.WebApp.initData` when running inside Telegram. It also sends `X-Tracker-Client` (`miniapp` inside Telegram, otherwise `web`), and `api.startTask` takes an optional `origin` (`break`, `evening`, `combo`, `batch`) — both feed the server's weekly digest (`clients`, `usage`) — and an optional `debt_share` (0–100, % of the session that pays the task's past debt on stop; the stop response's `split` shows where the minutes went). New endpoints should be added here; never inline a raw `fetch()` in a page or component, or open a `WebSocket` outside `useTimerSync.ts`. Also exports `getTimerWebSocketUrl()`.
 - `src/pages/*.tsx` — one file per route, each self-contained: fetches its own data, holds its own form/loading/error state, renders with MUI components.
   - `Dashboard.tsx` — weekly analytics with tabs (overview, daily breakdown, task targets), 24h timeline canvas, role donut chart, Evening Focus card (with the evening batch launcher), Debt card, and Today task progress card. `TodayTaskProgressCard` shows a «долг Nм» chip on tasks with past debt (`api.getDebt`, refetched on `debt-updated`) and has a «В долг» 0/25/50/100 % selector that its start buttons send as `debt_share`; the choice is kept in `localStorage` (`tracker_today_debt_share`). The page only composes the parts in `src/pages/dashboard/`: components `DemoModeBar`, `ActivityOverviewCard`, `CategoryBalanceCard`, `DayTimelineCard`, `BalanceGoalsCard`, `SessionLogCard`, `WeeklyAnalyticsCard`, `WeeklyInsightTiles`, `WeeklyBarChart`, `WeeklyTargetsList`, `WeeklyTasksList`, `DayDetailsPanel`; hook `useDashboardData`; pure logic in `analytics.ts`. `TodayTaskProgressCard` composes `src/components/todayProgress/`: components `DayProgressHero`, `DayMetricTiles`, `RoleBreakdownPills`, `TaskToolbar`, `EmptyTasksState`, `TaskGridCard`, `TaskListRow`, `DebtChip`; hooks `useDebtShare`, `useTaskDebt`; pure logic in `progress.ts`.
   - `Schedule.tsx` — drag/tab weekly schedule editor, rollover and backlog task inspector, schedule activation.
   - `Timer.tsx` — live concurrent running tasks, circular canvas timer, WebSocket sync, audio cues, keyboard shortcuts, sequence modes (percent, backlog, evening combo/batch chain), batch session runner, duration adjusters, and URL query parameter initialization (`?task=&role=&target=&combo=`). The page only composes the parts in `src/pages/timer/`: components `TaskTimerItem`, `TimerToolbar`, `ComboBanner`, `BatchBanner`, `RunningTasksPanel`, `StartSessionHeader`, `NextTaskCard`, `TaskStartForm`; hooks `useTimerForm`, `useRampTarget`, `useAvailableTasks`, `useComboSession`, `useBatchSession`, `useCompletionCue`, `useComboFlow`, `useSequenceMode`, `useTaskControls`, `useBatchFlow`; pure logic in `planning.ts`.
   - `Plan.tsx` — next task by plan rotation, plan percent group rotation, and procents configuration.
   - `Record.tsx` — manual logging of task duration, source day, and service distribution.
-  - `Manage.tsx` — task creation with role assignments.
+  - `Manage.tsx` — task creation with a role (`work`, `learn`, `rest`, `plan`).
 - `src/components/` — two kinds:
   - Presentational pieces (`Card`, `Header`, `Alert`, `Progress`) hold no business logic.
   - Self-fetching feature widgets (`PlanPercents`, `EveningFocusCard`, `DebtCard`, `BreakSelector`, `WeeklyDigestBlock`, `RampBadge`/`RampSettingsModal`, `TodayTaskProgressCard`) call `api` themselves and are dropped into pages as a unit.
@@ -40,18 +40,18 @@ Unit tests cover the pure helpers with Vitest, colocated as `*.test.ts` (`src/ut
 - `src/components/canvas/` — hand-drawn `<canvas>` 2D visualizations (`CircularTimerCanvas` on Timer, `Timeline24hCanvas`/`DonutChartCanvas` on Dashboard) that scale for `devicePixelRatio`. There is no chart library; extend these instead of adding one.
 - `src/hooks/` — custom React hooks:
   - `useTimerSync.ts` — WebSocket timer client connecting to `/api/v1/timer/ws`, handling real-time task events, exponential backoff reconnection, 25s heartbeats, server clock skew (`serverTimeOffset`), and tab visibility re-sync.
-  - `useHotkeys.ts` — keyboard shortcuts (`Space` to toggle play/pause, `1`/`2`/`3` to switch role to work/learn/rest).
+  - `useHotkeys.ts` — keyboard shortcuts (`Space` to toggle play/pause, `1`/`2`/`3` to switch role to work/learn/rest); ignored while an input has focus.
 - `src/constants/themeColors.ts` — `ROLE_THEMES` holds the per-role (work/learn/rest/other) color set, glow, and Russian labels; `ROLE_COLORS`; `ROLE_TAGS`; `DESIGN_TOKENS`; and `TIMER_PRESETS`.
 - `src/utils/` — utility functions:
-  - `audio.ts` — `soundSynth` Web Audio API sound synthesizer for tactile feedback (session start, pause, completion) without external audio files.
+  - `audio.ts` — `soundSynth` Web Audio API sound synthesizer for tactile feedback (session start, pause, completion) without external audio files; the on/off choice is in `localStorage` (`timeflow_sound_enabled`).
   - `format.ts` — formatting of minutes, clock time and time of day, and the Russian plural.
   - `errors.ts` — `errorMessage` turns a caught `unknown` into text.
   - `timerSessions.ts` — combo and batch session storage in `localStorage`, and `buildBatchQueue`; shared by the Timer page and `EveningFocusCard`.
 - `src/theme.ts` — single dark MUI theme (coral/blue/emerald role colors, glassmorphism-style card/appbar gradients, pill-shaped buttons). UI additions should reuse theme tokens/`sx` overrides rather than hardcoding colors.
 
-### Legacy vs current endpoints
+### Plan-percent endpoints
 
-The API has some duplicated/legacy surfaces from prior iterations — notably `/api/v1/manage/procents` and `/api/v1/task/plan-percent/change` are legacy counterparts to newer plan-percent endpoints. `Plan.tsx`/`PlanPercents.tsx` deal with both; when touching plan-percent logic, check which endpoint variant is actually being called before assuming behavior.
+`Plan.tsx` reads the next task from `GET /api/v1/task/plan/percent`, rotates the group with `POST /api/v1/task/plan/rotate`, and saves a percent list with `POST /api/v1/manage/procents` (the older surface, still in use). `PlanPercents.tsx` lists and removes percents through `/api/v1/manage/plan-percents`. When touching plan-percent logic, check which endpoint variant is actually being called before assuming behavior.
 
 ### Running-timer model
 
@@ -91,10 +91,10 @@ Both are saved in `localStorage` so they survive reloads. These are the only cli
 
 ## Coding conventions
 
-- TypeScript `strict` mode. Two-space indentation, single quotes, no semicolons.
+- TypeScript `strict` mode. Two-space indentation, single quotes, no semicolons (a convention, the linter does not check it).
 - React function components; PascalCase filenames for components/pages (`Dashboard.tsx`); camelCase for functions/variables/API methods.
 - Use MUI `sx` props for component-local styling; avoid new CSS files (only `src/styles.css` exists for app-wide styles).
-- Commit messages follow Conventional Commits (`feat: …`, `fix: …`), matching the existing history and `AGENTS.md`.
+- Commit messages follow Conventional Commits (`feat: …`, `fix: …`, `refactor: …`, `docs: …`, `perf: …`), imperative, one logical change per commit. A pull request sums up the change and confirms that lint, test and build pass.
 - Keep API DTOs in `src/api/client.ts` unless a type becomes genuinely shared/complex enough to warrant its own module.
 
 ## Deployment
